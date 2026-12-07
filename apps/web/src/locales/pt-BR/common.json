@@ -71,6 +71,8 @@
     "delete_session_confirm": "Excluir a sessão \"{{name}}\"? O histórico fica preservado no event log mas some da interface.",
     "pin_session": "Fixar no topo",
     "unpin_session": "Desafixar",
+    "reload_session": "Recarregar Claude (retomar sessão)",
+    "reload_session_failed": "Não foi possível recarregar a sessão: {{message}}",
     "project_settings": "Configurações do projeto",
     "ctx_reveal": "Mostrar no Explorer",
     "ctx_copy_path": "Copiar caminho"

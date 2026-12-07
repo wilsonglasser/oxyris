@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import { ExternalLink, Linkified } from "~/lib/links.tsx";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { parseUserMessage } from "~/lib/parseUserMessage.ts";
 import { matchesKey } from "~/lib/keybindings.ts";
@@ -403,6 +405,9 @@ export function ChatPanel({
       ? getBusyTurnId(activeSnapshot.turns) !== null
       : false;
     if (busy) return;
+    // Hold while the provider process is down (a reload is between its stop
+    // and its resume): sending now would fail and lose the message.
+    if (activeSnapshot && activeSnapshot.status !== "running") return;
     const [head, ...rest] = queue;
     if (!head) return;
     setQueue(rest);
@@ -1056,7 +1061,9 @@ function TurnView({ turn, sessionId }: { turn: TurnEntry; sessionId: string }) {
           </div>
         )}
         {parsed.text && (
-          <div className="whitespace-pre-wrap">{parsed.text}</div>
+          <div className="whitespace-pre-wrap">
+            <Linkified text={parsed.text} />
+          </div>
         )}
       </div>
       <TurnBody turnId={turn.id} blocks={turn.blocks} />
@@ -1156,7 +1163,9 @@ function BlockView({ block }: { block: AssistantBlock }) {
             <Brain className="size-3" strokeWidth={1.75} />
             {t("turn_thinking")}
           </summary>
-          <pre className="mt-2 whitespace-pre-wrap text-xs">{block.text}</pre>
+          <pre className="mt-2 whitespace-pre-wrap text-xs">
+            <Linkified text={block.text} />
+          </pre>
         </details>
       );
     case "tool_use":
@@ -1185,9 +1194,13 @@ function BlockView({ block }: { block: AssistantBlock }) {
             {block.is_error ? t("turn_tool_result_error") : t("turn_tool_result")}
           </summary>
           <pre className="mt-2 whitespace-pre-wrap font-mono text-[11px]">
-            {typeof block.output === "string"
-              ? block.output
-              : JSON.stringify(block.output, null, 2)}
+            <Linkified
+              text={
+                typeof block.output === "string"
+                  ? block.output
+                  : JSON.stringify(block.output, null, 2)
+              }
+            />
           </pre>
         </details>
       );
@@ -1219,12 +1232,22 @@ function AssistantTextBlock({ text }: { text: string }) {
       </button>
       <div className="prose prose-invert prose-sm max-w-none text-sm text-neutral-100">
         <ReactMarkdown
+          remarkPlugins={[[remarkGfm, { singleTilde: false }]]}
           components={{
+            a: ExternalLink,
             code: ({ className, children, ...props }) => {
               const raw = String(children ?? "").replace(/\n$/, "");
               const isFenced =
                 typeof className === "string" && className.startsWith("language-");
               if (!isFenced) {
+                // A URL in backticks is still a link the user wants to open.
+                if (/^https?:\/\/\S+$/.test(raw)) {
+                  return (
+                    <ExternalLink href={raw}>
+                      <CodeBlock code={raw} inline {...props} />
+                    </ExternalLink>
+                  );
+                }
                 return <CodeBlock code={raw} inline {...props} />;
               }
               const lang = className.replace(/^language-/, "");

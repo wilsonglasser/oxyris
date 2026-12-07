@@ -185,6 +185,24 @@ function EnvSection({ env, board }: { env: Environment; board: EnvBoard | null }
   );
 
   const unregisteredLive = board?.accounts.find((a) => a.active && a.id === null);
+
+  /** Sign in again to an account whose login was rejected. Same console flow
+   *  as "Add account": the backend matches the identity and refreshes that
+   *  account's slot (and the live login when it is the active one). */
+  const reconnect = (email: string) =>
+    void run("login", async () => {
+      const record = await accountsLogin(env);
+      if (!record) setNotice(t("accounts.login_cancelled"));
+      else if (record.identity.email.toLowerCase() === email.toLowerCase())
+        setNotice(t("accounts.login_reconnected", { email }));
+      else
+        setNotice(
+          t("accounts.login_other_account", {
+            email: record.identity.email,
+            expected: email,
+          }),
+        );
+    });
   const label = envLabel(env, t);
 
   return (
@@ -268,6 +286,8 @@ function EnvSection({ env, board }: { env: Environment; board: EnvBoard | null }
                   key={card.id ?? `live:${card.identity.email}`}
                   env={env}
                   card={card}
+                  actionsDisabled={busy !== null}
+                  onReconnect={() => reconnect(card.identity.email)}
                   onError={setError}
                   onSwitched={() => setNotice(t("accounts.switched", { env: label }))}
                 />
@@ -290,11 +310,16 @@ function EnvSection({ env, board }: { env: Environment; board: EnvBoard | null }
 function AccountCardView({
   env,
   card,
+  actionsDisabled,
+  onReconnect,
   onError,
   onSwitched,
 }: {
   env: Environment;
   card: AccountCard;
+  /** A section-level action (login console, save) is in flight. */
+  actionsDisabled: boolean;
+  onReconnect: () => void;
   onError: (msg: string | null) => void;
   onSwitched: () => void;
 }) {
@@ -426,7 +451,20 @@ function AccountCardView({
         </div>
       )}
       {usageError && (
-        <p className="mt-1.5 text-[11px] text-amber-300">{usageErrorText(usageError, t)}</p>
+        <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-amber-300">
+          <span>{usageErrorText(usageError, t)}</span>
+          {(usageError.kind === "auth" || usageError.kind === "credentials") && (
+            <button
+              type="button"
+              disabled={busy || actionsDisabled}
+              onClick={onReconnect}
+              className="flex items-center gap-1 rounded border border-amber-800/70 px-2 py-0.5 text-amber-200 hover:bg-amber-900/40 disabled:opacity-50"
+            >
+              <LogIn className="size-3" />
+              {t("accounts.reconnect")}
+            </button>
+          )}
+        </div>
       )}
       {!usage && !usageError && (
         <p className="mt-1.5 text-[11px] text-neutral-500">{t("accounts.loading")}</p>

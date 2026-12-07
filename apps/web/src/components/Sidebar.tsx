@@ -15,6 +15,7 @@ import {
   Pin,
   PinOff,
   Plus,
+  RotateCw,
   Search,
   Settings,
   Trash2,
@@ -24,6 +25,7 @@ import {
   onSessionEvent,
   sessionDelete,
   sessionList,
+  sessionReload,
   sessionRename,
   sessionTogglePin,
   type SessionSummary,
@@ -1336,6 +1338,20 @@ function SessionEntry({
     }
   };
 
+  // Restart the claude process and resume the same conversation — the way to
+  // pick up MCP servers added/changed since the session started.
+  const onReload = async () => {
+    setMenu(null);
+    try {
+      await sessionReload({ session_id: session.id });
+      onChanged();
+    } catch (e) {
+      const message =
+        e instanceof Error ? e.message : typeof e === "string" ? e : JSON.stringify(e);
+      window.alert(t("sidebar.reload_session_failed", { message }));
+    }
+  };
+
   const onDelete = async () => {
     setMenu(null);
     if (!window.confirm(t("sidebar.delete_session_confirm", { name: label })))
@@ -1504,6 +1520,11 @@ function SessionEntry({
               pinned ? t("sidebar.unpin_session") : t("sidebar.pin_session")
             }
             onClick={() => void onTogglePin()}
+          />
+          <MenuItem
+            icon={<RotateCw className="size-3" strokeWidth={1.75} />}
+            label={t("sidebar.reload_session")}
+            onClick={() => void onReload()}
           />
           <MenuSeparator />
           <MenuItem

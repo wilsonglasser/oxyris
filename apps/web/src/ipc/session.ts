@@ -193,6 +193,27 @@ export async function sessionResume(input: {
   await invoke("session_resume", { input });
 }
 
+/** Window event fired after a reload killed claude PTYs; `detail` is the
+ *  list of killed terminal ids. The pure panel showing one of them respawns. */
+export const PTY_RELOADED_EVENT = "oxyris:pty-reloaded";
+
+/**
+ * Restart the `claude` process behind a session and resume the same
+ * conversation (picks up changed MCP servers / settings / account). Stream
+ * sessions restart in the backend; for pure sessions the backend kills the
+ * claude PTY and the panel respawns it from the transcript.
+ */
+export async function sessionReload(input: {
+  session_id: string;
+}): Promise<void> {
+  const killed = await invoke<string[]>("session_reload", { input });
+  if (killed.length > 0) {
+    window.dispatchEvent(
+      new CustomEvent<string[]>(PTY_RELOADED_EVENT, { detail: killed }),
+    );
+  }
+}
+
 export async function sessionRename(input: {
   session_id: string;
   title: string;

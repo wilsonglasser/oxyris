@@ -1328,6 +1328,30 @@ impl PtySupervisor {
         n
     }
 
+    /// Kill only the interactive `claude` PTY(s) of `session_id`, leaving its
+    /// auxiliary shells alone. Returns the ids that were killed so the UI can
+    /// respawn exactly those (a session reload).
+    pub fn kill_claude_for_session(&self, session_id: AggregateId) -> Vec<String> {
+        let victims: Vec<(String, LiveTerminal)> = {
+            let mut terminals = self.terminals.lock().expect("pty mutex poisoned");
+            let ids: Vec<String> = terminals
+                .iter()
+                .filter(|(_, t)| t.session_id == session_id && t.kind == TerminalKind::Claude)
+                .map(|(id, _)| id.clone())
+                .collect();
+            ids.into_iter()
+                .filter_map(|id| terminals.remove(&id).map(|t| (id, t)))
+                .collect()
+        };
+        victims
+            .into_iter()
+            .map(|(id, live)| {
+                Self::kill_live(live);
+                id
+            })
+            .collect()
+    }
+
     /// Kill **every** live terminal, blocking until each tree-kill is issued.
     /// Called on app exit: Windows does not auto-reap a GUI app's console
     /// children, so a `pwsh` / `claude` (or the `wsl.exe` relay behind a WSL

@@ -244,6 +244,24 @@ pub async fn session_resume(
     Ok(())
 }
 
+/// Restart the `claude` process behind a session and resume the same
+/// conversation, so it re-reads MCP servers / settings / the active account.
+/// Stream sessions are restarted by the supervisor; for a Pure session the
+/// claude PTY is killed and its id returned — the panel showing it respawns
+/// (the spawn resumes from the transcript), or the next open does.
+#[tauri::command]
+pub async fn session_reload(
+    input: ResumeSessionInput,
+    state: State<'_, AppState>,
+) -> Result<Vec<String>, TauriSessionError> {
+    state
+        .session_supervisor
+        .reload_session(input.session_id)
+        .await?;
+    // Only Pure sessions own a claude PTY, so this is empty for stream ones.
+    Ok(state.pty.kill_claude_for_session(input.session_id))
+}
+
 #[derive(Debug, Deserialize)]
 pub struct SetEnvModeInput {
     pub session_id: AggregateId,

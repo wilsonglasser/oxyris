@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { ExternalLink } from "~/lib/links.tsx";
 import { fsReadFileBytes } from "~/ipc/fs.ts";
 
 /**
@@ -39,7 +40,12 @@ export function MarkdownPreview({ content }: { content: string }) {
         prose-img:rounded
       "
     >
-      <ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        components={{ a: (props) => <ExternalLink {...props} className="" /> }}
+      >
+        {content}
+      </ReactMarkdown>
     </div>
   );
 }

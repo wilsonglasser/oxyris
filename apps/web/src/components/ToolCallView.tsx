@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Linkified } from "~/lib/links.tsx";
 import { useTranslation } from "react-i18next";
 import { diffLines } from "diff";
 import {
@@ -250,7 +251,7 @@ function BashToolView({ use, result }: Props) {
     >
       {result && (
         <pre className="max-h-60 overflow-y-auto whitespace-pre-wrap rounded bg-neutral-950 p-2 font-mono text-[11px] text-neutral-300">
-          {renderResultText(result)}
+          <Linkified text={renderResultText(result)} />
         </pre>
       )}
     </ToolRow>
@@ -282,7 +283,7 @@ function GrepToolView({ use, result }: Props) {
     >
       {result && (
         <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap rounded bg-neutral-950 p-2 font-mono text-[11px] text-neutral-300">
-          {renderResultText(result)}
+          <Linkified text={renderResultText(result)} />
         </pre>
       )}
     </ToolRow>
@@ -304,7 +305,7 @@ function GlobToolView({ use, result }: Props) {
     >
       {result && (
         <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap rounded bg-neutral-950 p-2 font-mono text-[11px] text-neutral-300">
-          {renderResultText(result)}
+          <Linkified text={renderResultText(result)} />
         </pre>
       )}
     </ToolRow>
@@ -406,7 +407,7 @@ function TaskToolView({ use, result }: Props) {
     >
       {result && (
         <pre className="max-h-60 overflow-y-auto whitespace-pre-wrap rounded bg-neutral-950 p-2 font-mono text-[11px] text-neutral-300">
-          {renderResultText(result)}
+          <Linkified text={renderResultText(result)} />
         </pre>
       )}
     </ToolRow>
@@ -430,7 +431,7 @@ function WebToolView({ use, result }: Props) {
     >
       {result && (
         <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap rounded bg-neutral-950 p-2 font-mono text-[11px] text-neutral-300">
-          {renderResultText(result)}
+          <Linkified text={renderResultText(result)} />
         </pre>
       )}
     </ToolRow>
@@ -456,7 +457,7 @@ function GenericToolView({ use, result }: Props) {
       </pre>
       {result && (
         <pre className="mt-1 max-h-48 overflow-y-auto whitespace-pre-wrap rounded bg-neutral-950 p-2 font-mono text-[11px] text-neutral-300">
-          {renderResultText(result)}
+          <Linkified text={renderResultText(result)} />
         </pre>
       )}
     </ToolRow>

@@ -5,7 +5,7 @@ import { Terminal, type IDisposable, type ILink } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebglAddon } from "@xterm/addon-webgl";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openExternal, trimUrl, URL_RE } from "~/lib/links.tsx";
 import "@xterm/xterm/css/xterm.css";
 import {
   type TerminalInfo,
@@ -291,14 +291,9 @@ interface ViewProps {
 const PATH_RE =
   /(?:[A-Za-z]:[\\/])?(?:\.{0,2}[\\/])?(?:[\w.@~+-]+[\\/])+[\w.@+-]+\.[A-Za-z0-9]{1,12}(?::\d+(?::\d+)?)?/g;
 
-// http(s) URLs. Stops at whitespace and quotes/brackets so a URL wrapped in
-// parens or quotes in claude's output doesn't drag the delimiter in. A
-// trailing run of sentence punctuation (".,;:!?" and closing brackets) is
-// trimmed off the match below — those almost always belong to the prose, not
-// the URL. Unlike file paths, URLs are linkified in every terminal (dock
-// shells included), so this provider is always registered.
-const URL_RE = /https?:\/\/[^\s'"<>`]+/g;
-const URL_TRAILING_RE = /[.,;:!?)\]}>'"]+$/;
+// http(s) URLs use `URL_RE` / `trimUrl` from `~/lib/links.tsx`. Unlike file
+// paths, URLs are linkified in every terminal (dock shells included), so that
+// provider is always registered.
 
 // A token broken across rows. xterm marks its own soft wraps (`isWrapped`), but
 // the claude TUI hard-wraps itself: a word longer than its text box is cut at
@@ -669,14 +664,14 @@ export function TerminalView({
           term,
           bufferLineNumber,
           URL_RE,
-          (raw) => raw.replace(URL_TRAILING_RE, ""),
+          trimUrl,
         ).map(({ text, range }) => ({
           text,
           range,
           decorations: { pointerCursor: true, underline: true },
           activate: (event: MouseEvent, token: string) => {
             if (!(event.ctrlKey || event.metaKey)) return;
-            void openUrl(token).catch(() => {});
+            openExternal(token);
           },
         }));
         callback(links.length ? links : undefined);

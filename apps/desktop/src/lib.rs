@@ -100,6 +100,7 @@ pub fn run() {
             tauri_commands::session::session_reject_tool,
             tauri_commands::session::session_stop,
             tauri_commands::session::session_resume,
+            tauri_commands::session::session_reload,
             tauri_commands::session::session_rename,
             tauri_commands::session::session_delete,
             tauri_commands::session::session_toggle_pin,

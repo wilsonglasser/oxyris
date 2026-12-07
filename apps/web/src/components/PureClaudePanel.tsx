@@ -19,6 +19,7 @@ import {
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import type { ProjectRow } from "~/ipc/commands.ts";
 import {
+  PTY_RELOADED_EVENT,
   type RuntimeMode,
   sessionStart,
 } from "~/ipc/session.ts";
@@ -527,10 +528,33 @@ function PureSessionView({
     // to the corpse via `terminalList` instead of spawning fresh.
     const dead = termIdRef.current;
     if (dead) void terminalKill({ id: dead }).catch(() => {});
+    // Cleared now (not on the next render) so a reload signal for the same
+    // dead id can't trigger a second respawn on top of this one.
+    termIdRef.current = null;
     ensuredRef.current = null;
     setTermId(null);
     setSpawnNonce((n) => n + 1);
   }, [t]);
+
+  // Session reload (sidebar → "Reload Claude"): the backend killed our claude
+  // PTY on purpose. Respawn right away — the spawn resumes the transcript —
+  // without counting a crash strike. Matching on the killed id keeps this from
+  // double-firing when the PTY's own exit event already triggered a respawn.
+  useEffect(() => {
+    const onReloaded = (e: Event) => {
+      const killed = (e as CustomEvent<string[]>).detail;
+      const current = termIdRef.current;
+      if (!current || !killed.includes(current)) return;
+      respawnStrikesRef.current = 0;
+      termIdRef.current = null;
+      ensuredRef.current = null;
+      setError(null);
+      setTermId(null);
+      setSpawnNonce((n) => n + 1);
+    };
+    window.addEventListener(PTY_RELOADED_EVENT, onReloaded);
+    return () => window.removeEventListener(PTY_RELOADED_EVENT, onReloaded);
+  }, []);
 
   const taRef = useRef<HTMLTextAreaElement | null>(null);
 

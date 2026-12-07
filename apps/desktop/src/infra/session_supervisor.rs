@@ -11,6 +11,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use chrono::Utc;
 use oxyris_core::{Aggregate, AggregateId, replay};
@@ -56,6 +57,10 @@ pub struct EmittedSessionEvent {
 
 struct LiveSession {
     commands: tokio::sync::mpsc::UnboundedSender<ProviderCommand>,
+    /// Set when a reload replaces this provider process with a fresh one. The
+    /// old process's `SessionEnded` then arrives *after* the session was
+    /// resumed, and must not be folded into a `Stop` against the new run.
+    superseded: Arc<AtomicBool>,
 }
 
 pub struct SessionSupervisor {
@@ -372,6 +377,56 @@ impl SessionSupervisor {
         Ok(())
     }
 
+    /// Restart the provider process of a session and resume the same
+    /// conversation — the way to make the CLI pick up changed MCP servers,
+    /// settings or a switched account. A streaming turn is interrupted.
+    ///
+    /// Pure sessions have no provider process here (the UI owns the PTY), so
+    /// this is a no-op for them; the caller restarts the PTY instead.
+    pub async fn reload_session(&self, session_id: AggregateId) -> Result<(), SupervisorError> {
+        use crate::domain::session::{SessionKind, SessionStatus, TurnStatus};
+        let (state, version) = self.load_session(session_id)?;
+        let data = state
+            .inner
+            .as_ref()
+            .ok_or(SupervisorError::Domain(SessionError::NotFound))?;
+        if data.kind == SessionKind::Pure {
+            return Ok(());
+        }
+        // Check before stopping anything: without a provider session id the
+        // conversation can't be resumed and we'd strand a stopped session.
+        if data.provider_session_id.is_none() {
+            return Err(SupervisorError::Domain(SessionError::NoProviderSession));
+        }
+
+        let now = Utc::now();
+        let mut events = Vec::new();
+        for turn in data
+            .turns
+            .iter()
+            .filter(|t| t.status == TurnStatus::Streaming)
+        {
+            events.extend(Session::decide(
+                &state,
+                SessionCommand::InterruptTurn {
+                    turn_id: turn.id.clone(),
+                    now,
+                },
+            )?);
+        }
+        if !matches!(data.status, SessionStatus::Stopped | SessionStatus::Errored) {
+            events.extend(Session::decide(&state, SessionCommand::Stop { now })?);
+        }
+        if !events.is_empty() {
+            self.persist_and_emit(session_id, version, &events).await?;
+        }
+        if let Some(live) = self.live.lock().await.remove(&session_id) {
+            live.superseded.store(true, Ordering::SeqCst);
+            let _ = live.commands.send(ProviderCommand::Stop);
+        }
+        self.resume_session(session_id).await
+    }
+
     /// Bring a stopped/errored session back to life. Spawns the provider with
     /// `--resume <provider_session_id>` so Claude restores the prior thread,
     /// then wires the event pump exactly like a fresh start.
@@ -473,12 +528,14 @@ impl SessionSupervisor {
         let projections = self.projections.clone();
         let agent_pool = self.agent_pool.clone();
         let app = self.app.clone();
+        let superseded = Arc::new(AtomicBool::new(false));
         {
             let mut live = self.live.lock().await;
             live.insert(
                 session_id,
                 LiveSession {
                     commands: session.commands.clone(),
+                    superseded: superseded.clone(),
                 },
             );
         }
@@ -489,6 +546,12 @@ impl SessionSupervisor {
             // so the streaming hot path never reloads the whole event log.
             let mut cache: Option<(SessionState, u32)> = None;
             while let Some(event) = session.events.recv().await {
+                // A reload already resumed the session on a new process; this
+                // one's exit says nothing about the session any more.
+                if matches!(event, ProviderEvent::SessionEnded) && superseded.load(Ordering::SeqCst)
+                {
+                    break;
+                }
                 if let Err(e) = handle_provider_event(
                     &store,
                     &projections,

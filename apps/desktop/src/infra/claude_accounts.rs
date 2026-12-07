@@ -607,30 +607,50 @@ impl ClaudeAccounts {
             }
         }
 
-        let new_creds = docs::swap_oauth_credentials(live_creds.as_deref(), &slot_creds)?;
-        let new_config = docs::swap_oauth_account(live_config.as_deref(), &slot_config)?;
+        self.install_live(
+            env,
+            &live,
+            (live_creds.as_deref(), live_config.as_deref()),
+            (&slot_creds, &slot_config),
+            &target.identity,
+        )
+        .await?;
+        tracing::info!(env = %env_key(env), account = %target.identity.email, "claude account switched");
+        Ok(())
+    }
+
+    /// Copy the account subtrees of `source` (credentials, config) over the
+    /// live documents, rolling both back unless the live config then
+    /// identifies as `identity`. Caller holds `self.lock`.
+    async fn install_live(
+        &self,
+        env: &Environment,
+        live: &DocPaths,
+        (live_creds, live_config): (Option<&str>, Option<&str>),
+        (source_creds, source_config): (&str, &str),
+        identity: &AccountIdentity,
+    ) -> Result<(), AccountsError> {
+        let fs = self.fs(env);
+        let new_creds = docs::swap_oauth_credentials(live_creds, source_creds)?;
+        let new_config = docs::swap_oauth_account(live_config, source_config)?;
 
         fs.write_private(&live.credentials, &new_creds).await?;
         if let Err(e) = fs.write_private(&live.config, &new_config).await {
-            self.restore(&fs, &live.credentials, live_creds.as_deref())
-                .await;
+            self.restore(&fs, &live.credentials, live_creds).await;
             return Err(e);
         }
 
         let verified = match fs.read(&live.config).await {
             Ok(Some(c)) => docs::parse_identity(&c)
-                .map(|id| id.same_account(&target.identity))
+                .map(|id| id.same_account(identity))
                 .unwrap_or(false),
             _ => false,
         };
         if !verified {
-            self.restore(&fs, &live.credentials, live_creds.as_deref())
-                .await;
-            self.restore(&fs, &live.config, live_config.as_deref())
-                .await;
-            return Err(AccountsError::VerifyFailed(target.identity.email));
+            self.restore(&fs, &live.credentials, live_creds).await;
+            self.restore(&fs, &live.config, live_config).await;
+            return Err(AccountsError::VerifyFailed(identity.email.clone()));
         }
-        tracing::info!(env = %env_key(env), account = %target.identity.email, "claude account switched");
         Ok(())
     }
 
@@ -706,6 +726,27 @@ impl ClaudeAccounts {
             return Ok(None);
         };
         let identity = docs::parse_identity(&config)?;
+
+        // Signing in again to the account that is live right now (the
+        // "reconnect" case: its login was rejected): the fresh token pair
+        // has to reach the live files too, or the CLI keeps the dead one.
+        let live = self.live_paths(env).await?;
+        let live_config = fs.read(&live.config).await?;
+        if live_config
+            .as_deref()
+            .and_then(|c| docs::parse_identity(c).ok())
+            .is_some_and(|current| current.same_account(&identity))
+        {
+            let live_creds = fs.read(&live.credentials).await?;
+            self.install_live(
+                env,
+                &live,
+                (live_creds.as_deref(), live_config.as_deref()),
+                (&creds, &config),
+                &identity,
+            )
+            .await?;
+        }
 
         let mut reg = self.read_registry();
         if let Some(i) = reg
@@ -1012,6 +1053,67 @@ mod tests {
         let records = accounts.records(&env);
         assert_eq!(records.len(), 2);
         assert!(records.iter().any(|r| r.identity.email == "c@x.com"));
+    }
+
+    #[tokio::test]
+    async fn relogin_refreshes_slot_and_live_only_for_the_live_account() {
+        let data = tempfile::tempdir().unwrap();
+        let live = tempfile::tempdir().unwrap();
+        let mut accounts = ClaudeAccounts::new(
+            data.path().to_path_buf(),
+            Arc::new(AgentPool::new(PathBuf::from("unused"))),
+        );
+        accounts.local_live_dir = Some(live.path().to_path_buf());
+        let env = Environment::Local;
+
+        login(live.path(), "b@x.com", "b1");
+        let b = accounts.save_live(&env).await.unwrap();
+        login(live.path(), "a@x.com", "a1");
+        let a = accounts.save_live(&env).await.unwrap();
+
+        // What `claude auth login` leaves in a fresh slot dir.
+        let fresh_login = |id: &str, email: &str, token: &str| {
+            let dir = data.path().join(SLOTS_DIR).join(id);
+            std::fs::create_dir_all(&dir).unwrap();
+            login(&dir, email, token);
+        };
+
+        // Reconnect the live account A: slot and live both get the new pair.
+        fresh_login("fresh-a", "a@x.com", "a2");
+        let record = accounts
+            .adopt_login_slot(&env, "fresh-a")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(record.id, a.id, "re-login reuses the existing slot");
+        let creds = read_json(live.path().join(CREDENTIALS_FILE));
+        assert_eq!(creds["claudeAiOauth"]["accessToken"], "a2");
+        assert_eq!(creds["mcpOAuth"]["gh"]["t"], "keep", "MCP tokens survive");
+        let a_slot = PathBuf::from(accounts.slot_dir(&env, &a.id).await.unwrap());
+        assert_eq!(
+            read_json(a_slot.join(CREDENTIALS_FILE))["claudeAiOauth"]["accessToken"],
+            "a2"
+        );
+
+        // Reconnect the reserve account B: only its slot changes.
+        fresh_login("fresh-b", "b@x.com", "b2");
+        let record = accounts
+            .adopt_login_slot(&env, "fresh-b")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(record.id, b.id);
+        let b_slot = PathBuf::from(accounts.slot_dir(&env, &b.id).await.unwrap());
+        assert_eq!(
+            read_json(b_slot.join(CREDENTIALS_FILE))["claudeAiOauth"]["accessToken"],
+            "b2"
+        );
+        let creds = read_json(live.path().join(CREDENTIALS_FILE));
+        assert_eq!(
+            creds["claudeAiOauth"]["accessToken"], "a2",
+            "live untouched"
+        );
+        assert_eq!(accounts.records(&env).len(), 2);
     }
 
     #[tokio::test]
