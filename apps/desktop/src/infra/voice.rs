@@ -489,10 +489,7 @@ fn is_noise_transcript(t: &str) -> bool {
     // A single token containing digits (e.g. "A-113s.") — real spoken commands
     // are words with spaces, not alphanumeric codes.
     let single_token = !s.contains(char::is_whitespace);
-    if single_token && s.chars().any(|c| c.is_ascii_digit()) {
-        return true;
-    }
-    false
+    single_token && s.chars().any(|c| c.is_ascii_digit())
 }
 
 /// Transcribe buffered samples with the offline whisper recognizer.
