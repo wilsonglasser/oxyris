@@ -601,7 +601,21 @@ export function TerminalView({
       scrollback: 50000,
       // `term.unicode` (below) is a proposed API.
       allowProposedApi: true,
+      // OSC 8 hyperlinks. The claude TUI emits its URLs as real hyperlinks
+      // (the dashed underline), and xterm's built-in provider for those wins
+      // over ours. Its default handler is `confirm()` + `window.open`, which
+      // does nothing inside the WebView — route it to the system browser
+      // instead. The escape carries the whole URL, so a link the TUI broke
+      // across rows opens complete from any of its rows.
+      linkHandler: {
+        activate: (_event, uri) => openTerminalUrl(uri),
+      },
     });
+    // A plain click opens a URL; a click that ends a drag-selection doesn't.
+    const openTerminalUrl = (url: string) => {
+      if (term.hasSelection()) return;
+      openExternal(url);
+    };
     const fit = new FitAddon();
     term.loadAddon(fit);
     // Unicode 11 cell widths. xterm defaults to Unicode 6 tables, where emoji
@@ -649,7 +663,7 @@ export function TerminalView({
     const liveEntry: LiveTerminal = { term, webgl: () => webgl };
     liveTerminals.add(liveEntry);
 
-    // Linkify http(s) URLs so Ctrl/Cmd+click opens them in the system browser
+    // Linkify http(s) URLs so a click opens them in the system browser
     // (via the opener plugin — it escapes the URL, so query strings with `&`
     // are safe). Always on, independent of the file-path provider below.
     //
@@ -669,10 +683,8 @@ export function TerminalView({
           text,
           range,
           decorations: { pointerCursor: true, underline: true },
-          activate: (event: MouseEvent, token: string) => {
-            if (!(event.ctrlKey || event.metaKey)) return;
-            openExternal(token);
-          },
+          activate: (_event: MouseEvent, token: string) =>
+            openTerminalUrl(token),
         }));
         callback(links.length ? links : undefined);
       },
