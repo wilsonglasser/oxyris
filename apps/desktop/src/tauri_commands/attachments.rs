@@ -19,7 +19,7 @@ use uuid::Uuid;
 
 use crate::app_state::AppState;
 
-const MAX_SIZE: usize = 10 * 1024 * 1024; // 10 MB.
+const MAX_SIZE: usize = 64 * 1024 * 1024; // 64 MB.
 
 #[derive(Debug, Deserialize)]
 pub struct AttachmentSaveInput {

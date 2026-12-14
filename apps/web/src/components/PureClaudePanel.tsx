@@ -1,3 +1,4 @@
+import { errorText } from "~/lib/errorText.ts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -265,7 +266,7 @@ function PureStartView({
       });
       onStarted(res.session_id);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorText(e));
     } finally {
       setStarting(false);
     }
@@ -698,7 +699,7 @@ function PureSessionView({
         setCwd(info.cwd);
       } catch (e) {
         if (ensuredRef.current !== target) return;
-        setError(e instanceof Error ? e.message : String(e));
+        setError(errorText(e));
         // Allow a retry on the next mount/session change.
         ensuredRef.current = null;
       }
@@ -760,7 +761,7 @@ function PureSessionView({
       };
       if (openFilesExternally) {
         void fsOpenExternal({ projectId: openProjectId, ...target }).catch(
-          (e) => setError(e instanceof Error ? e.message : String(e)),
+          (e) => setError(errorText(e)),
         );
       } else {
         setOpenTarget(target);
@@ -883,22 +884,30 @@ function PureSessionView({
   const toClaudeRef = (picked: string): string => {
     const m = picked.match(/^[\\/][\\/](?:wsl\.localhost|wsl\$)[\\/][^\\/]+(.*)$/);
     if (m) return (m[1] ?? "").replace(/\\/g, "/") || "/";
+    // A Windows-drive file picked for a WSL project: the distro sees the drive
+    // under /mnt/<letter>.
+    const drive = picked.match(/^([A-Za-z]):[\\/](.*)$/);
+    if (drive && project.environment.kind === "wsl") {
+      return `/mnt/${drive[1]?.toLowerCase()}/${(drive[2] ?? "").replace(/\\/g, "/")}`;
+    }
     return picked;
   };
 
   const pickAttachment = useCallback(async () => {
     try {
       const picked = await openDialog({
-        multiple: false,
+        multiple: true,
         defaultPath: project.root_path,
       });
-      if (typeof picked !== "string") return;
-      const isImage = /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(picked);
-      addAttachment(toClaudeRef(picked), isImage);
+      if (!picked) return;
+      for (const path of Array.isArray(picked) ? picked : [picked]) {
+        const isImage = /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(path);
+        addAttachment(toClaudeRef(path), isImage);
+      }
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorText(e));
     }
-  }, [project.root_path, addAttachment]);
+  }, [project.root_path, project.environment, addAttachment]);
 
   // Image pasted (Ctrl/Cmd+V) directly into the xterm. Save the blob, then
   // inject the saved file's path into claude's live prompt wrapped in bracketed
@@ -927,7 +936,7 @@ function PureSessionView({
           }).catch(() => {});
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
+        setError(errorText(err));
       }
     },
     [sessionId, termId],
@@ -949,7 +958,7 @@ function PureSessionView({
           });
           addAttachment(info.path, (file.type || "").startsWith("image/"));
         } catch (err) {
-          setError(err instanceof Error ? err.message : String(err));
+          setError(errorText(err));
         }
       }
     },
