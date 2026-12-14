@@ -84,6 +84,7 @@ function resolveRelPath(
   raw: string,
   cwd: string,
   homeDir: string | null,
+  wslDistro: string | null,
 ): { rel: string; home: boolean } | null {
   // Drop a trailing :line[:col] locator, then normalize separators.
   let p = raw.replace(/:\d+(?::\d+)?$/, "").replace(/\\/g, "/");
@@ -95,8 +96,18 @@ function resolveRelPath(
   let base = cwd.replace(/\\/g, "/").replace(/\/+$/, "");
   // A WSL UNC cwd (\\wsl.localhost\<distro>\home\…) maps to the POSIX path the
   // distro — and claude's output — actually use.
-  const unc = base.match(/^\/\/(?:wsl\.localhost|wsl\$)\/[^/]+(.*)$/);
-  if (unc) base = unc[1] || "/";
+  const UNC_RE = /^\/\/(?:wsl\.localhost|wsl\$)\/([^/]+)(.*)$/i;
+  const unc = base.match(UNC_RE);
+  if (unc) base = unc[2] || "/";
+  // The same UNC form in the clicked path itself (claude prints it when
+  // pointing a Windows user at a file inside the distro). Only this project's
+  // own distro is reachable — anything else stays unopenable.
+  const pUnc = p.match(UNC_RE);
+  if (pUnc) {
+    const distro = wslDistro ?? unc?.[1];
+    if (distro?.toLowerCase() !== pUnc[1]?.toLowerCase()) return null;
+    p = pUnc[2] || "/";
+  }
 
   const isAbs = /^[A-Za-z]:\//.test(p) || p.startsWith("/");
   if (isAbs) {
@@ -735,7 +746,13 @@ function PureSessionView({
   const onOpenPath = useCallback(
     (raw: string) => {
       if (!cwd) return;
-      const resolved = resolveRelPath(raw, cwd, homeDir);
+      const env = project?.environment;
+      const resolved = resolveRelPath(
+        raw,
+        cwd,
+        homeDir,
+        env?.kind === "wsl" ? env.distro : null,
+      );
       if (!resolved) return;
       const target = {
         worktreeId: resolved.home ? HOME_SCOPE_ID : worktreeId,
@@ -749,7 +766,7 @@ function PureSessionView({
         setOpenTarget(target);
       }
     },
-    [cwd, homeDir, openFilesExternally, openProjectId, worktreeId],
+    [cwd, homeDir, openFilesExternally, openProjectId, project, worktreeId],
   );
 
   // Ctrl/Cmd+click on the mic dictates then auto-submits to the PTY once

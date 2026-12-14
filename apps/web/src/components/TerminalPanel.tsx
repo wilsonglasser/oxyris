@@ -286,10 +286,11 @@ interface ViewProps {
 
 // Path-like tokens: require at least one separator and a trailing extension so
 // version strings ("v2.1.150") and prose ("Opus 4.7") aren't linkified. Allows
-// an optional drive ("C:\"), leading "./" / "../" / "/", and a ":line[:col]"
-// suffix. `g` flag → reset `lastIndex` is implicit since we re-run per line.
+// an optional drive ("C:\"), leading "./" / "../" / "/", a UNC lead
+// ("\\wsl.localhost\Ubuntu\…", "\\wsl$\…") and a ":line[:col]" suffix. `g`
+// flag → reset `lastIndex` is implicit since we re-run per line.
 const PATH_RE =
-  /(?:[A-Za-z]:[\\/])?(?:\.{0,2}[\\/])?(?:[\w.@~+-]+[\\/])+[\w.@+-]+\.[A-Za-z0-9]{1,12}(?::\d+(?::\d+)?)?/g;
+  /(?:[A-Za-z]:[\\/])?(?:\.{0,2}[\\/]{1,2})?(?:[\w.@~+$-]+[\\/])+[\w.@+-]+\.[A-Za-z0-9]{1,12}(?::\d+(?::\d+)?)?/g;
 
 // http(s) URLs use `URL_RE` / `trimUrl` from `~/lib/links.tsx`. Unlike file
 // paths, URLs are linkified in every terminal (dock shells included), so that
